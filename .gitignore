@@ -7,6 +7,72 @@ data/
 
 # Workspace
 workspace/
+temp_reports/
+**/temp_reports/
+**/control/
+
+### Secrets and API Keys ###
+# Environment files
+.env
+.env.*
+!.env.example
+!.env.example.*
+
+# Configuration files with secrets
+config/config.toml
+config/config.local.toml
+**/config.toml
+**/config.local.toml
+
+# MCP server configurations with secrets
+config/mcp.json
+**/mcp.json
+
+# API keys and tokens
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.secret
+*.secrets
+**/secrets/
+**/secrets.json
+**/credentials.json
+**/service-account*.json
+
+# AWS credentials
+.aws/
+aws-credentials
+credentials
+
+# Google Cloud
+.gcloud/
+
+# Azure
+azure-*.json
+
+# SSH keys
+ssh/
+.ssh/
+id_rsa
+id_rsa.pub
+id_dsa
+id_dsa.pub
+id_ecdsa
+id_ecdsa.pub
+id_ed25519
+id_ed25519.pub
+
+# GPG keys
+*.gpg
+*.asc
+
+# Token files
+*.token
+tokens.json
+access_token.json
 
 ### Python ###
 # Byte-compiled / optimized / DLL files
@@ -200,3 +266,40 @@ cython_debug/
 
 # node
 node_modules
+
+### Report Generator ###
+report-generator/.env
+report-generator/.env.*
+report-generator/node_modules/
+report-generator/dist/
+report-generator/build/
+
+### IDE and Editor ###
+*.swp
+*.swo
+*~
+
+### OS Files ###
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+### Temporary Files ###
+*.tmp
+*.temp
+*.bak
+*.backup
+*.old
+*.orig
+
+### Database Files ###
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+
+### Redis ###
+dump.rdb
+
+### Docker ###
+docker-compose.override.yml

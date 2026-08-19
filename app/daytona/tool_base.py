@@ -19,7 +19,11 @@ daytona_config = DaytonaConfig(
     server_url=daytona_settings.daytona_server_url,
     target=daytona_settings.daytona_target,
 )
-daytona = Daytona(daytona_config)
+daytona = None
+try:
+    daytona = Daytona(daytona_config)
+except Exception as e:
+    logger.warning(f"Daytona client not initialized (sandbox disabled): {e}")
 
 
 @dataclass

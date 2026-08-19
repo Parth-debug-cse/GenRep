@@ -236,8 +236,8 @@ class BrowserUseTool(BaseTool, Generic[Context]):
                             error="URL is required for 'go_to_url' action"
                         )
                     page = await context.get_current_page()
-                    await page.goto(url)
-                    await page.wait_for_load_state()
+                    await page.goto(url, wait_until="domcontentloaded")
+                    await asyncio.sleep(2)  # Extra time for JS rendering
                     return ToolResult(output=f"Navigated to {url}")
 
                 elif action == "go_back":
@@ -379,68 +379,21 @@ class BrowserUseTool(BaseTool, Generic[Context]):
                         )
 
                     page = await context.get_current_page()
-                    import markdownify
-
-                    content = markdownify.markdownify(await page.content())
-
-                    prompt = f"""\
-Your task is to extract the content of the page. You will be given a page and a goal, and you should extract all relevant information around this goal from the page. If the goal is vague, summarize the page. Respond in json format.
-Extraction goal: {goal}
-
-Page content:
-{content[:max_content_length]}
-"""
-                    messages = [{"role": "system", "content": prompt}]
-
-                    # Define extraction function schema
-                    extraction_function = {
-                        "type": "function",
-                        "function": {
-                            "name": "extract_content",
-                            "description": "Extract specific information from a webpage based on a goal",
-                            "parameters": {
-                                "type": "object",
-                                "properties": {
-                                    "extracted_content": {
-                                        "type": "object",
-                                        "description": "The content extracted from the page according to the goal",
-                                        "properties": {
-                                            "text": {
-                                                "type": "string",
-                                                "description": "Text content extracted from the page",
-                                            },
-                                            "metadata": {
-                                                "type": "object",
-                                                "description": "Additional metadata about the extracted content",
-                                                "properties": {
-                                                    "source": {
-                                                        "type": "string",
-                                                        "description": "Source of the extracted content",
-                                                    }
-                                                },
-                                            },
-                                        },
-                                    }
-                                },
-                                "required": ["extracted_content"],
-                            },
-                        },
-                    }
-
-                    # Use LLM to extract content with required function calling
-                    response = await self.llm.ask_tool(
-                        messages,
-                        tools=[extraction_function],
-                        tool_choice="required",
-                    )
-
-                    if response and response.tool_calls:
-                        args = json.loads(response.tool_calls[0].function.arguments)
-                        extracted_content = args.get("extracted_content", {})
+                    
+                    # Wait for page to be fully loaded
+                    await page.wait_for_load_state("domcontentloaded")
+                    await asyncio.sleep(2)  # Extra time for JS rendering
+                    
+                    # Use inner_text to get rendered content (works for JS-rendered pages)
+                    text = await page.inner_text("body")
+                    
+                    if text and len(text.strip()) > 0:
+                        # Clean up whitespace
+                        text = " ".join(text.split())
                         return ToolResult(
-                            output=f"Extracted from page:\n{extracted_content}\n"
+                            output=f"Extracted content from {page.url}:\n\n{text[:max_content_length]}"
                         )
-
+                    
                     return ToolResult(output="No content was extracted from the page.")
 
                 # Tab management actions
