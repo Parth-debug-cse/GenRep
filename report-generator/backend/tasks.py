@@ -32,6 +32,7 @@ def generate_report(
     use_library=True,
     audience="Introductory undergraduate students",
     duration_minutes=50,
+    owner_id=None,
 ):  # noqa: ANN001
     """
     Generate a report using the REAL GenRep multi-agent system.
@@ -76,7 +77,7 @@ def generate_report(
 
     try:
         # 4. Retrieve user-library context before invoking the agent pipeline.
-        sources = retrieve(prompt) if use_library else []
+        sources = retrieve(prompt, owner_id) if use_library else []
         agent_prompt = format_grounded_prompt(prompt, sources)
         if sources:
             _progress(8, f"Retrieved {len(sources)} passages from your concepts library...")

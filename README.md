@@ -66,12 +66,13 @@ slide timings scale to the requested class duration. Engineering lessons are
 prompted to use field-specific examples, show assumptions and units, check
 calculations, and address relevant safety and design constraints.
 
-The HTTP API used by the interface is also available directly:
+The HTTP API used by the interface is also available directly after signing in.
+First obtain a token (or create an account with `POST /auth/register`):
 
 ```bash
-curl -X POST http://localhost:8000/generate \
+curl -X POST http://localhost:8000/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"prompt":"Write a report about renewable energy adoption."}'
+  -d '{"username":"professor","password":"your-account-password"}'
 ```
 
 For a PowerPoint deck, set `"output_format":"pptx"` in the JSON body; for a PDF,
@@ -79,6 +80,8 @@ omit it or set it to `"pdf"`. To use the concepts library, set
 `"use_library":true` (the default). The response contains a `job_id`. Poll
 `http://localhost:8000/status/<job_id>` until its status is `complete`, then
 download the selected artifact from `http://localhost:8000/download/<job_id>`.
+Add `Authorization: Bearer <access_token>` to the generate, status, and
+download requests.
 For a classroom deck, you can also set `"audience":"Graduate students"` and
 `"duration_minutes":75`; supported audiences and the 10-180 minute duration
 range are validated by the API.
@@ -93,17 +96,17 @@ text, splits it into overlapping passages, and stores the passages and source
 metadata in a local SQLite database. PDF page numbers are retained when
 available; image-only scanned PDFs need OCR, which is not included. By default,
 the database is `~/.genrep/knowledge/library.sqlite3`; set
-`GENREP_KNOWLEDGE_DIR` to store it elsewhere. This is a local library shared by
-this GenRep instance, not a multi-user document service. The included Docker
-Compose configuration stores it in a persistent `knowledge_data` volume.
+`GENREP_KNOWLEDGE_DIR` to store it elsewhere. Documents are stored locally and
+isolated by account within this GenRep instance. The included Docker Compose
+configuration stores them in a persistent `knowledge_data` volume.
 
-When **Use concepts library** is selected, GenRep searches the library for
-passages matching the prompt using SQLite FTS5 full-text ranking, then includes
-those passages in the agent's context with instructions to cite their source
-filename and page. This is retrieval-augmented generation (RAG) using local
-keyword retrieval; it does not currently generate embedding vectors or use a
-semantic vector database. Agents may also conduct external research, so review
-the citations and verify generated claims before publication.
+When **Use concepts library** is selected, GenRep embeds passages and the prompt
+with the local `sentence-transformers/all-MiniLM-L6-v2` model and ranks passages
+by vector similarity, using SQLite FTS5 as a lexical tie-breaker. FastEmbed
+downloads the model on first use; embeddings and documents are stored locally.
+This allows retrieval when prompts use related concepts rather than the exact
+terms in the PDFs. Agents may also conduct external research, so review the
+citations and verify generated claims before publication.
 
 ### Generate a presentation
 
@@ -121,26 +124,34 @@ The API supports the same workflow:
 
 ```bash
 curl -X POST http://localhost:8000/documents \
+  -H 'Authorization: Bearer <access_token>' \
   -F "file=@my-concepts.pdf"
 
 curl -X POST http://localhost:8000/generate \
+  -H 'Authorization: Bearer <access_token>' \
   -H 'Content-Type: application/json' \
   -d '{"prompt":"Create a presentation explaining my core concepts.","output_format":"pptx","use_library":true}'
 ```
 
 Documents can be listed with `GET /documents` and removed with
-`DELETE /documents/<document_id>`. For local development, the library is
-intended for one trusted user. This application does not currently authenticate
-users or isolate documents between users; do not expose its document endpoints
-to an untrusted network. Before institutional or multi-professor deployment,
-add university SSO, per-user/course library permissions, retention controls, and
-an institutional privacy/security review.
+`DELETE /documents/<document_id>`. Create an account in the web interface or
+through `POST /auth/register`, then authenticate API requests with the returned
+`Authorization: Bearer <access_token>` token. Each account has an isolated
+document library, and report status/download endpoints enforce job ownership.
+Accounts and sessions are stored in `~/.genrep/knowledge/accounts.sqlite3`.
+Documents added before account support have no owner and are deliberately not
+visible after this upgrade; sign in and upload those documents again.
+This provides local account separation, not university SSO or institutional
+deployment hardening; use HTTPS and add institutional identity, course-level
+permissions, retention controls, and a privacy/security review before a shared
+university deployment.
 
 ## Code map
 
 - `app/`: agents, flows, tools, configuration, and research/teaching prompts
 - `run.py`: starts the report-generator Celery worker and FastAPI server
 - `report-generator/backend/main.py`: HTTP endpoints and static web app
+- `report-generator/backend/auth.py`: local account and session authentication
 - `report-generator/backend/tasks.py`: asynchronous generation pipeline
 - `report-generator/backend/pdf_generator.py`: renders report output as PDF
 - `report-generator/backend/document_library.py`: extracts, indexes, and
