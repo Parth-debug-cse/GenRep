@@ -25,7 +25,7 @@ OPENROUTER_API_KEY=your_key_here
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 MODEL_NAME=openai/gpt-4o
 REDIS_URL=redis://redis:6379/0
-OPENMANUS_PATH=/app/OpenManus
+GENREP_ENGINE_PATH=/app/OpenManus
 EOF
     echo "⚠️ Please edit .env and add your API key!"
     exit 1

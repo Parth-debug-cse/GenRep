@@ -46,7 +46,7 @@ RUN mkdir -p /app/temp_reports
 # Set environment
 ENV PYTHONUNBUFFERED=1
 ENV TEMP_DIR=/app/temp_reports
-ENV OPENMANUS_PATH=/app/OpenManus
+ENV GENREP_ENGINE_PATH=/app/OpenManus
 
 EXPOSE 8000
 

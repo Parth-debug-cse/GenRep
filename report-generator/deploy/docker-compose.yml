@@ -24,14 +24,16 @@ services:
         condition: service_healthy
     environment:
       - REDIS_URL=redis://redis:6379/0
-      - OPENMANUS_PATH=/app/OpenManus
+      - GENREP_ENGINE_PATH=/app/OpenManus
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
       - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL}
       - MODEL_NAME=${MODEL_NAME}
+      - GENREP_KNOWLEDGE_DIR=/app/knowledge_data
     volumes:
       - ../backend:/app/backend
       - ../OpenManus:/app/OpenManus
       - temp_reports:/app/temp_reports
+      - knowledge_data:/app/knowledge_data
     restart: unless-stopped
 
   web:
@@ -48,15 +50,17 @@ services:
         condition: service_started
     environment:
       - REDIS_URL=redis://redis:6379/0
-      - OPENMANUS_PATH=/app/OpenManus
+      - GENREP_ENGINE_PATH=/app/OpenManus
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
       - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL}
       - MODEL_NAME=${MODEL_NAME}
+      - GENREP_KNOWLEDGE_DIR=/app/knowledge_data
     volumes:
       - ../backend:/app/backend
       - ../frontend:/app/frontend
       - ../OpenManus:/app/OpenManus
       - temp_reports:/app/temp_reports
+      - knowledge_data:/app/knowledge_data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -67,3 +71,4 @@ services:
 volumes:
   redis_data:
   temp_reports:
+  knowledge_data:

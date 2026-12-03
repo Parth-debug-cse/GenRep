@@ -286,6 +286,79 @@
             border-color: #c7c7cc;
         }
 
+        .library-panel {
+            width: 100%;
+            max-width: 680px;
+            margin-top: 14px;
+            padding: 14px 18px;
+            border: 1px solid #e5e5ea;
+            border-radius: 12px;
+            background: #ffffff;
+        }
+
+        .library-panel h3 {
+            margin-bottom: 4px;
+            font-size: 0.9rem;
+        }
+
+        .library-panel p {
+            color: #77777e;
+            font-size: 0.78rem;
+        }
+
+        .library-upload, .generation-options, .library-document {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .library-upload input {
+            min-width: 0;
+            flex: 1;
+            font-size: 0.8rem;
+        }
+
+        .library-upload button, .library-document button {
+            border: 1px solid #d5d5dc;
+            border-radius: 7px;
+            padding: 6px 10px;
+            background: #f7f7f8;
+            cursor: pointer;
+            font: inherit;
+            font-size: 0.78rem;
+        }
+
+        .generation-options {
+            justify-content: center;
+            flex-wrap: wrap;
+            color: #55555d;
+            font-size: 0.82rem;
+        }
+
+        .generation-options select {
+            padding: 6px 8px;
+            border: 1px solid #d5d5dc;
+            border-radius: 7px;
+            background: white;
+        }
+
+        .library-document {
+            justify-content: space-between;
+            color: #44444c;
+            font-size: 0.8rem;
+        }
+
+        .library-document span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        #library-message {
+            margin-top: 8px;
+        }
+
         .chat-area .generate-btn {
             width: 100%;
             max-width: 680px;
@@ -557,7 +630,7 @@
 
         <!-- ===== HEADER ===== -->
         <div class="main-header">
-            <div class="title">Report Generator</div>
+            <div class="title">College Teaching &amp; Report Studio</div>
             <div class="status">
                 <span class="dot" id="status-dot"></span>
                 <span id="status-text">Ready</span>
@@ -568,22 +641,56 @@
         <div class="chat-area">
 
             <div class="welcome">
-                <h2>What report do you need?</h2>
-                <p>Describe your topic and GenRep will generate a professional report.</p>
+                <h2>What would you like to teach or explain?</h2>
+                <p>Build an evidence-based lesson, teaching deck, or academic report with your concepts and GenRep's research agents.</p>
             </div>
 
             <!-- Input Container -->
             <div class="input-container" id="input-container">
-                <textarea id="prompt" rows="3" placeholder="e.g., Write a market analysis report on renewable energy..."></textarea>
+                <textarea id="prompt" rows="3" placeholder="e.g., Design a 50-minute undergraduate lesson on renewable energy..."></textarea>
                 <div class="quick-actions">
-                    <button class="chip" data-prompt="Write a market analysis report on renewable energy, including key players, market size, and growth projections.">📊 Market Analysis</button>
-                    <button class="chip" data-prompt="Write an academic paper on AI in healthcare, covering applications, ethics, and future directions.">📚 Academic Paper</button>
-                    <button class="chip" data-prompt="Write a technical report on building an Arduino heart rate monitor, covering components, working principle, and implementation.">⚙️ Tech Report</button>
-                    <button class="chip" data-prompt="Write a business plan for a SaaS startup, including executive summary, market analysis, and financial projections.">💼 Business Plan</button>
+                    <button class="chip" data-prompt="Create a 50-minute introductory undergraduate lesson on renewable energy systems, including learning objectives, an accessible comparison, a worked example, and a short knowledge check.">🌱 Renewables lesson</button>
+                    <button class="chip" data-prompt="Create an undergraduate lecture on AI in healthcare that explains applications, evidence, ethical trade-offs, and one case-based discussion.">🩺 AI in healthcare</button>
+                    <button class="chip" data-prompt="Create a college problem-solving workshop on experimental design, with a worked example, common misconceptions, and an exit ticket.">🧪 Research workshop</button>
+                    <button class="chip" data-prompt="Write an evidence-based academic report on active learning in higher education, including research findings, limitations, and references.">📚 Academic report</button>
                 </div>
             </div>
 
-            <button class="generate-btn" id="generate-btn" onclick="startGeneration()">🚀 Generate Report</button>
+            <section class="library-panel" aria-label="Concepts library">
+                <h3>Your concepts library</h3>
+                <p>Upload TXT, Markdown, PDF, or DOCX files (up to 15 MB each). Retrieved passages can ground reports and presentations.</p>
+                <div class="library-upload">
+                    <input id="document-file" type="file" accept=".txt,.md,.pdf,.docx" />
+                    <button id="upload-document-btn" type="button" onclick="uploadDocument()">Add document</button>
+                </div>
+                <div id="library-message" role="status"></div>
+                <div id="document-list"></div>
+            </section>
+
+            <div class="generation-options">
+                <label for="output-format">Output</label>
+                <select id="output-format">
+                    <option value="pptx" selected>Teaching presentation (.pptx)</option>
+                    <option value="pdf">PDF report</option>
+                </select>
+                <label for="audience">Learner level</label>
+                <select id="audience">
+                    <option>Introductory undergraduate students</option>
+                    <option>Advanced undergraduate students</option>
+                    <option>Graduate students</option>
+                    <option>Mixed college audience</option>
+                </select>
+                <label for="class-duration">Class length</label>
+                <select id="class-duration">
+                    <option value="20">20 min</option>
+                    <option value="30">30 min</option>
+                    <option value="50" selected>50 min</option>
+                    <option value="75">75 min</option>
+                </select>
+                <label><input id="use-library" type="checkbox" checked /> Use concepts library</label>
+            </div>
+
+            <button class="generate-btn" id="generate-btn" onclick="startGeneration()">🎓 Generate Teaching Deck</button>
 
             <!-- Status Display -->
             <div class="status-display" id="status-display">
@@ -593,7 +700,7 @@
                         <span class="step" id="step-planning">🧠 Plan</span>
                         <span class="step" id="step-research">🔍 Research</span>
                         <span class="step" id="step-writing">✍️ Write</span>
-                        <span class="step" id="step-pdf">📄 PDF</span>
+                        <span class="step" id="step-pdf">📦 Export</span>
                     </div>
                 </div>
                 <div class="progress-track">
@@ -608,9 +715,9 @@
             <!-- Download Area -->
             <div class="download-area" id="download-area">
                 <div class="icon">✅</div>
-                <div class="title">Report Complete</div>
+                <div class="title" id="download-title">Generation Complete</div>
                 <div class="sub">Generated by GenRep</div>
-                <button class="btn-download" onclick="downloadReport()">📥 Download PDF</button>
+                <button class="btn-download" id="download-button" onclick="downloadReport()">📥 Download file</button>
             </div>
 
             <!-- Error Area -->
@@ -626,6 +733,7 @@
         // STATE
         // ============================================================
         let currentJobId = null;
+        let currentOutputFormat = 'pdf';
         let pollingInterval = null;
         let isGenerating = false;
         let reportHistory = JSON.parse(localStorage.getItem('genrep_history') || '[]');
@@ -646,6 +754,8 @@
         const historyList = document.getElementById('history-list');
         const statusDot = document.getElementById('status-dot');
         const statusText = document.getElementById('status-text');
+        const documentList = document.getElementById('document-list');
+        const libraryMessage = document.getElementById('library-message');
 
         // ============================================================
         // INIT
@@ -653,6 +763,7 @@
         document.addEventListener('DOMContentLoaded', () => {
             checkStatus();
             renderHistory();
+            refreshDocuments();
         });
 
         // Quick actions
@@ -662,6 +773,9 @@
                 promptEl.focus();
             });
         });
+
+        document.getElementById('output-format').addEventListener('change', updateGenerateButton);
+        updateGenerateButton();
 
         // Ctrl+Enter shortcut
         document.addEventListener('keydown', (e) => {
@@ -674,7 +788,7 @@
         // CHECK STATUS
         // ============================================================
         function checkStatus() {
-            fetch('/openmanus-status')
+            fetch('/engine-status')
                 .then(r => r.json())
                 .then(data => {
                     if (data.status === 'ready') {
@@ -701,10 +815,13 @@
                 return;
             }
 
+            currentOutputFormat = document.getElementById('output-format').value;
             clearAll();
             isGenerating = true;
             generateBtn.disabled = true;
-            generateBtn.textContent = '⏳ Generating...';
+            generateBtn.textContent = currentOutputFormat === 'pptx'
+                ? '⏳ Creating presentation...'
+                : '⏳ Generating report...';
 
             statusDisplay.classList.add('visible');
             updateStatus('⏳', 'Initializing...', 0);
@@ -713,12 +830,18 @@
             fetch('/generate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ prompt })
+                    body: JSON.stringify({
+                        prompt,
+                        output_format: currentOutputFormat,
+                        use_library: document.getElementById('use-library').checked,
+                        audience: document.getElementById('audience').value,
+                        duration_minutes: Number(document.getElementById('class-duration').value)
+                    })
                 })
                 .then(r => r.json())
                 .then(data => {
-                    if (data.error) {
-                        showError(data.error);
+                    if (data.error || data.detail) {
+                        showError(data.error || data.detail);
                         finishGeneration(false);
                         return;
                     }
@@ -768,7 +891,7 @@
                     updateSteps(progress, state);
 
                     if (state === 'complete' || state === 'success') {
-                        finishGeneration(true, data.download_url);
+                        finishGeneration(true, data.download_url, data.output_format);
                     } else if (state === 'failed' || state === 'failure') {
                         showError(data.message || 'Generation failed');
                         finishGeneration(false);
@@ -791,7 +914,7 @@
             else if (progress < 30) progressLabel.textContent = 'Planning...';
             else if (progress < 50) progressLabel.textContent = 'Researching...';
             else if (progress < 70) progressLabel.textContent = 'Writing...';
-            else if (progress < 90) progressLabel.textContent = 'Generating PDF...';
+            else if (progress < 90) progressLabel.textContent = 'Preparing output...';
             else if (progress < 100) progressLabel.textContent = 'Finalizing...';
             else progressLabel.textContent = 'Complete!';
         }
@@ -801,6 +924,14 @@
                 const el = document.getElementById('step-' + id);
                 el.className = 'step';
             });
+        }
+
+        function updateGenerateButton() {
+            if (isGenerating) return;
+            generateBtn.textContent =
+                document.getElementById('output-format').value === 'pptx'
+                    ? '🎓 Generate Teaching Deck'
+                    : '📄 Generate PDF Report';
         }
 
         function updateSteps(progress, state) {
@@ -833,23 +964,30 @@
         // ============================================================
         // FINISH
         // ============================================================
-        function finishGeneration(success, downloadUrl) {
+        function finishGeneration(success, downloadUrl, outputFormat) {
             stopPolling();
             isGenerating = false;
             generateBtn.disabled = false;
-            generateBtn.textContent = '🚀 Generate Report';
+            updateGenerateButton();
 
             if (success) {
-                updateStatus('✅', 'Report complete!', 100);
+                if (outputFormat) currentOutputFormat = outputFormat;
+                const isPresentation = currentOutputFormat === 'pptx';
+                updateStatus('✅', isPresentation ? 'Presentation complete!' : 'Report complete!', 100);
                 document.querySelectorAll('.steps .step').forEach(el => {
                     el.className = 'step done';
                 });
                 downloadArea.classList.add('visible');
+                document.getElementById('download-title').textContent =
+                    isPresentation ? 'Presentation Complete' : 'Report Complete';
+                document.getElementById('download-button').textContent =
+                    isPresentation ? '📥 Download PowerPoint' : '📥 Download PDF';
 
                 const historyItem = {
                     id: currentJobId,
                     prompt: promptEl.value.slice(0, 60) + (promptEl.value.length > 60 ? '...' : ''),
                     status: 'complete',
+                    outputFormat: currentOutputFormat,
                     date: new Date().toISOString(),
                     downloadUrl: downloadUrl || `/download/${currentJobId}`
                 };
@@ -875,7 +1013,7 @@
             stopPolling();
             isGenerating = false;
             generateBtn.disabled = false;
-            generateBtn.textContent = '🚀 Generate Report';
+            updateGenerateButton();
             currentJobId = null;
 
             statusDisplay.classList.remove('visible');
@@ -893,6 +1031,72 @@
         function downloadReport() {
             if (!currentJobId) return;
             window.location.href = `/download/${currentJobId}`;
+        }
+
+        async function uploadDocument() {
+            const input = document.getElementById('document-file');
+            const file = input.files[0];
+            if (!file) {
+                libraryMessage.textContent = 'Choose a TXT, Markdown, PDF, or DOCX file first.';
+                return;
+            }
+            const form = new FormData();
+            form.append('file', file);
+            libraryMessage.textContent = 'Adding document...';
+            try {
+                const response = await fetch('/documents', { method: 'POST', body: form });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Document upload failed.');
+                libraryMessage.textContent =
+                    `Added ${result.document.filename} (${result.document.chunks} searchable passages).`;
+                input.value = '';
+                await refreshDocuments();
+            } catch (error) {
+                libraryMessage.textContent = error.message;
+            }
+        }
+
+        async function refreshDocuments() {
+            try {
+                const response = await fetch('/documents');
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Could not load documents.');
+                documentList.replaceChildren();
+                if (!result.documents.length) {
+                    const empty = document.createElement('p');
+                    empty.textContent = 'No documents added yet.';
+                    documentList.appendChild(empty);
+                    return;
+                }
+                result.documents.forEach(item => {
+                    const row = document.createElement('div');
+                    row.className = 'library-document';
+                    const name = document.createElement('span');
+                    name.textContent = `${item.filename} · ${item.chunks} passages`;
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.textContent = 'Remove';
+                    remove.addEventListener('click', () => removeDocument(item.id));
+                    row.append(name, remove);
+                    documentList.appendChild(row);
+                });
+            } catch (error) {
+                libraryMessage.textContent = error.message;
+            }
+        }
+
+        async function removeDocument(documentId) {
+            try {
+                const response = await fetch(`/documents/${encodeURIComponent(documentId)}`, {
+                    method: 'DELETE'
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Could not remove document.');
+                libraryMessage.textContent = 'Document removed from the concepts library.';
+                await refreshDocuments();
+            } catch (error) {
+                libraryMessage.textContent = error.message;
+            }
         }
 
         function downloadHistory(jobId) {
