@@ -1,12 +1,4 @@
-"""
-CRITICAL: This file runs the REAL GenRep multi-agent system.
-It does NOT make a fake single LLM call - it invokes the actual
-Manus agent pipeline (Planning -> Execution agents -> aggregation).
-
-Because Manus.run() is an async coroutine, this wrapper drives it
-through asyncio and collects whatever report artifacts the agent
-writes into the OpenManus workspace.
-"""
+"""Bridge the GenRep service to its configured agent engine."""
 
 import asyncio
 import shutil
@@ -47,7 +39,7 @@ REPORT_EXTENSIONS = {
 
 class OpenManusWrapper:
     """
-    Wrapper that runs the actual GenRep multi-agent system.
+    Adapter for the configured GenRep multi-agent engine.
     """
 
     def __init__(self):
@@ -59,14 +51,14 @@ class OpenManusWrapper:
     # Verification
     # ------------------------------------------------------------------
     def _verify_openmanus(self) -> None:
-        """Verify OpenManus is properly installed and configured."""
+        """Verify the agent engine is installed and configured."""
         if not self.openmanus_path.exists():
-            raise Exception(f"OpenManus not found at {self.openmanus_path}")
+            raise Exception("The configured agent engine directory was not found.")
 
         # Check for the real agent module
         manus_py = self.openmanus_path / "app" / "agent" / "manus.py"
         if not manus_py.exists():
-            raise Exception("app/agent/manus.py not found - OpenManus agent missing")
+            raise Exception("The configured agent engine is missing its agent module.")
 
         # Check for config
         config_toml = self.openmanus_path / "config" / "config.toml"
@@ -85,7 +77,7 @@ class OpenManusWrapper:
                 api_key = llm.get("api_key", "")
                 if not api_key or api_key in ("sk-...", "your_api_key_here"):
                     raise Exception(
-                        "API key not set in OpenManus/config/config.toml"
+                        "Provider API key is not configured in the engine settings file."
                     )
             else:
                 raise Exception("TOML parser (tomllib/tomli) not available")
@@ -95,7 +87,7 @@ class OpenManusWrapper:
             raise Exception(f"Config error: {e}")
 
         self.config_toml = config_toml
-        print(f"[GenRepWrapper] Verified at {self.openmanus_path}")
+        print("[GenRepWrapper] Agent engine configuration verified")
 
     # ------------------------------------------------------------------
     # Public API
@@ -104,13 +96,19 @@ class OpenManusWrapper:
         self,
         prompt: str,
         progress_cb: Optional[Callable[[int, str], None]] = None,
+        output_format: str = "pdf",
+        audience: str = "Undergraduate college students",
+        duration_minutes: int = 50,
     ) -> Dict:
         """
-        Run OpenManus with verification loop.
+        Run the agent engine with a deliverable-specific verification loop.
 
         Args:
-            prompt: The user's report request.
+            prompt: The user's report or presentation request.
             progress_cb: Optional callback(progress_pct, message).
+            output_format: Requested artifact format ("pdf" or "pptx").
+            audience: Intended learner audience for presentations.
+            duration_minutes: Target class duration for presentations.
 
         Returns:
             Dict with keys: text, summary, files, workspace_dir, duration.
@@ -130,13 +128,20 @@ class OpenManusWrapper:
 
         while attempt < max_attempts:
             attempt += 1
-            print(f"[GenRepWrapper] Report generation attempt {attempt}/{max_attempts}")
-            _emit(10 + (attempt - 1) * 30, f"Attempt {attempt}/{max_attempts}: Generating report...")
+            deliverable = "presentation" if output_format == "pptx" else "report"
+            print(f"[GenRepWrapper] {deliverable.title()} generation attempt {attempt}/{max_attempts}")
+            _emit(10 + (attempt - 1) * 30, f"Attempt {attempt}/{max_attempts}: Generating {deliverable}...")
 
             before = self._snapshot_workspace()
             _emit(20 + (attempt - 1) * 30, "Execution Agents: researching and writing...")
 
-            result = self._run_via_import(current_prompt, _emit)
+            result = self._run_via_import(
+                current_prompt,
+                _emit,
+                output_format=output_format,
+                audience=audience,
+                duration_minutes=duration_minutes,
+            )
 
             after = self._snapshot_workspace()
             new_files = self._diff_workspace(before, after)
@@ -146,12 +151,22 @@ class OpenManusWrapper:
             last_report = text
 
             # Verify the report
-            _emit(80 + (attempt - 1) * 10, "Verifying report quality...")
-            passed, feedback = self._verify_report(text, prompt)
+            review_label = (
+                "Teaching design and source review"
+                if output_format == "pptx"
+                else "Report quality review"
+            )
+            _emit(80 + (attempt - 1) * 10, f"Verifying {review_label.lower()}...")
+            passed, feedback = self._verify_report(
+                text,
+                prompt,
+                output_format=output_format,
+                duration_minutes=duration_minutes,
+            )
 
             if passed:
-                print("[GenRepWrapper] Report passed verification")
-                _emit(95, "Report passed all quality checks!")
+                print(f"[GenRepWrapper] {deliverable.title()} passed verification")
+                _emit(95, f"{deliverable.title()} passed all quality checks!")
                 return {
                     "text": text,
                     "summary": result,
@@ -165,21 +180,22 @@ class OpenManusWrapper:
                 if attempt < max_attempts:
                     _emit(85, f"Revision needed: {feedback[:100]}...")
                     current_prompt = f"""
-ORIGINAL REQUEST: {prompt}
+ORIGINAL {deliverable.upper()} REQUEST: {prompt}
 
-PREVIOUS REPORT:
+PREVIOUS DRAFT:
 {text}
 
 FEEDBACK FOR REVISION:
 {feedback}
 
-Please generate a revised report that addresses ALL feedback points above.
-Keep all good content from the previous version.
-Return the complete revised report.
+Revise the requested {deliverable} to address ALL feedback points above.
+Keep accurate, useful content from the previous draft and preserve the original
+requested output format, audience, duration, and source citations. Return the
+complete revised deliverable.
 """
                 else:
                     print("[GenRepWrapper] Max attempts reached. Returning best available.")
-                    _emit(95, "Max attempts reached. Returning best available report.")
+                    _emit(95, f"Max attempts reached. Returning best available {deliverable}.")
                     return {
                         "text": text,
                         "summary": result,
@@ -204,9 +220,7 @@ Return the complete revised report.
             self._verify_openmanus()
             return {
                 "status": "ready",
-                "message": "GenRep multi-agent system is ready",
-                "path": str(self.openmanus_path),
-                "workspace": str(self.workspace_path),
+                "message": "GenRep teaching and research engine is ready",
                 "model": self._get_llm_model(),
             }
         except Exception as e:  # noqa: BLE001
@@ -259,12 +273,24 @@ Return the complete revised report.
     # ------------------------------------------------------------------
     # Execution
     # ------------------------------------------------------------------
-    def _run_via_import(self, prompt: str, emit: Callable) -> str:
+    def _run_via_import(
+        self,
+        prompt: str,
+        emit: Callable,
+        output_format: str = "pdf",
+        audience: str = "Undergraduate college students",
+        duration_minutes: int = 50,
+    ) -> str:
         """Run GenRep by importing its modules and driving the agent."""
         sys.path.insert(0, str(self.openmanus_path))
 
         # Convert user prompt to structured specification
-        spec = self._create_spec(prompt)
+        spec = self._create_spec(
+            prompt,
+            output_format=output_format,
+            audience=audience,
+            duration_minutes=duration_minutes,
+        )
 
         async def _run() -> str:
             from app.agent.manus import Manus
@@ -291,15 +317,131 @@ Return the complete revised report.
             if str(self.openmanus_path) in sys.path:
                 sys.path.remove(str(self.openmanus_path))
 
-    def _create_spec(self, prompt: str) -> str:
-        """Convert user prompt into a structured report specification."""
+    def _create_spec(
+        self,
+        prompt: str,
+        output_format: str = "pdf",
+        audience: str = "Undergraduate college students",
+        duration_minutes: int = 50,
+    ) -> str:
+        """Create a deliverable-specific research and writing brief."""
+        if output_format == "pptx":
+            if duration_minutes <= 20:
+                slide_range = "5-7"
+            elif duration_minutes <= 40:
+                slide_range = "6-9"
+            elif duration_minutes <= 75:
+                slide_range = "8-12"
+            else:
+                slide_range = "10-14"
+            return f"""Create a rigorous, engaging college teaching presentation.
+
+TEACHING BRIEF:
+- Topic and instructor request: {prompt}
+- Audience: {audience}
+- Class duration: {duration_minutes} minutes
+- Deliverable: A slide-ready Markdown storyboard that will be rendered as an editable PowerPoint deck
+- Purpose: Help an instructor teach for understanding, not just present a topic summary
+
+USE THE FULL AGENT WORKFLOW:
+1. Plan a logical learning progression from prior knowledge to application.
+2. Research with the browser tools. Prefer primary research, peer-reviewed work,
+   official institutions, standards bodies, and university sources.
+3. Use Python or data tools when calculations, analysis, or a genuine data
+   visualization would materially improve learning. Never invent data.
+4. Use relevant figures or charts you create as artifacts when they genuinely
+   help explain the subject. Explain what each visual should teach.
+5. Synthesize the evidence and independently review the finished storyboard
+   for accuracy, citations, timing, accessibility, and objective alignment.
+
+LEARNING DESIGN:
+- Identify the relevant engineering discipline and prerequisites. Use examples,
+  terminology, equations, units, and standards appropriate to that field and
+  learner level; do not make a discipline-specific topic generic.
+- For engineering calculations, state assumptions, show units, and check that
+  the result is dimensionally and physically plausible. Address safety, ethics,
+  and design constraints when relevant; do not invent procedures or standards.
+- Write 3-5 measurable learning objectives using observable verbs.
+- Assume the instructor has the stated class duration; allocate realistic time
+  for explanation, activity, and questions.
+- Start with a motivating question, problem, or concrete example.
+- Define prerequisites and introduce terminology before using it.
+- Teach one central idea at a time; use an accurate analogy only if its limits
+  are also explained.
+- Include at least one worked example and a step-by-step explanation.
+- Anticipate a common misconception and explicitly correct it.
+- Include an active-learning prompt and a separate check for understanding,
+  with an `Instructor notes:` line that gives the answer key or facilitation
+  guidance. Keep teaching notes out of the student-facing slide bullets.
+- End with a synthesis and a short exit ticket or next-step question.
+- Use inclusive, accessible language. Specify meaningful visual descriptions;
+  never rely on color alone to communicate information.
+
+EVIDENCE:
+- Treat any supplied concepts-library passages as primary evidence about the
+  instructor's own concepts. Preserve their exact filename/page citation labels.
+- Cite factual claims on the slide where they appear and include complete
+  references (title, author/organization, year when available, URL) at the end.
+- Distinguish established evidence from examples, interpretation, or open
+  questions. State when sources do not support a requested claim.
+- Do not fabricate studies, statistics, quotations, source metadata, or URLs.
+- Do not name or advertise underlying tools, models, platforms, or internal
+  infrastructure in slide text, instructor notes, or citations.
+
+OUTPUT EXACTLY AS A MARKDOWN STORYBOARD:
+# [Concise presentation title]
+Subtitle: [course context and central teaching question]
+Audience: {audience}
+Duration: {duration_minutes} minutes
+
+## Learning objectives
+- [3-5 measurable outcomes]
+
+## Opening question [time]
+- [Engaging prompt or phenomenon]
+- [Instructor facilitation note]
+
+## [Concept slide title] [time]
+- [Concise teaching point with inline source citation]
+- [Explanation/example]
+- Visual: [Specific, accessible visual and what it explains]
+
+Include enough concept slides to teach the topic at the requested level and
+duration. Use additional ## sections for a worked example, misconception,
+guided activity, and check for understanding. Add `Instructor notes:` lines
+under sections when the instructor needs an answer key or facilitation advice.
+Choose a realistic pacing plan: target {slide_range} teaching sections,
+excluding the References section. End each teaching slide heading with its
+allocated time, such as `[6 min]`; all teaching-slide allocations must add up
+to the requested class duration. Do not assign teaching time to References.
+
+## Key takeaways
+- [Synthesis linked to the learning objectives]
+- Exit ticket: [One concise transfer or reflection question]
+
+## References
+- [Complete, traceable source details and URL]
+
+FORMAT RULES:
+- Every slide is one `##` section; target {slide_range} sections excluding references.
+- Aim for 2-4 concise bullets per slide; no essay paragraphs.
+- Keep each bullet to one idea and normally under 25 words.
+- Put citations on the relevant slide, not only in the references section.
+- Include a `Visual:` bullet only when it describes a concrete, useful visual.
+- Do not mention or advertise the underlying tools, models, platforms, or
+  internal infrastructure anywhere in the student-facing deck or notes.
+- Use Markdown headings and bullets only; do not emit tool logs or raw code.
+- If supplied source material is the only evidence available, cite it and say
+  so rather than inventing external research.
+"""
+
         return f"""You are a professional technical writer. Write a formal report.
 
 SPECIFICATION:
 - Subject: {prompt}
-- Deliverable: Technical report
+- Deliverable: Evidence-based academic report for a college audience
 - Length: Approximately 2 pages (~1000-1200 words)
-- Audience: Technical reader with limited specialist knowledge
+- Audience: College students and instructors, unless the request specifies otherwise
 - Tone: Clear, objective, educational, cautious about claims
 
 SCOPE:
@@ -324,6 +466,10 @@ RESEARCH INSTRUCTIONS:
 4. Only use a source if it directly supports a claim
 5. Use browser go_to_url to visit relevant websites
 6. Use browser extract_content to get text from each page
+7. Use Python or data tools when calculations, analysis, or a useful figure
+   would improve the report; use file tools only to create a relevant artifact
+8. Use available MCP tools when they provide relevant domain or institutional
+   information
 
 WRITING INSTRUCTIONS:
 1. Each section must have a clear purpose
@@ -383,9 +529,9 @@ RULES:
 3. Use examples to clarify
 4. Every claim needs a source
 5. Professional, academic tone
-6. No code, no execution, no file operations
-7. No error messages or logs in the output
-8. Minimum 3 references with URLs
+6. Do not include code, tool logs, or internal reasoning in the report
+7. Minimum 3 references with URLs
+8. Preserve and cite supplied concepts-library source labels exactly
 
 Write the report now. Use your training knowledge and the browser tool to research.
 """
@@ -438,8 +584,8 @@ Write the report now. Use your training knowledge and the browser tool to resear
             if alt_match:
                 cleaned = alt_match.group(0)
 
+        # Keep bracketed source labels (for example [notes.pdf, page 2]) intact.
         # Step 12: Remove any remaining raw log artifacts
-        cleaned = re.sub(r'\[.*?\]', '', cleaned)
         cleaned = re.sub(r'\b\d{1,2}:\d{2}:\d{2}\b', '', cleaned)
 
         # Step 13: Ensure proper spacing
@@ -447,7 +593,13 @@ Write the report now. Use your training knowledge and the browser tool to resear
 
         return cleaned.strip()
 
-    def _verify_report(self, report_text: str, prompt: str = "") -> tuple:
+    def _verify_report(
+        self,
+        report_text: str,
+        prompt: str = "",
+        output_format: str = "pdf",
+        duration_minutes: int = 50,
+    ) -> tuple:
         """
         Verify report quality and return revision instructions if needed.
         Returns: (passed: bool, feedback: str)
@@ -456,6 +608,79 @@ Write the report now. Use your training knowledge and the browser tool to resear
 
         checks = []
         passed = True
+
+        if output_format == "pptx":
+            headings = re.findall(r"^##\s+(.+)$", report_text, re.MULTILINE)
+            content_headings = [
+                heading
+                for heading in headings
+                if "reference" not in heading.lower()
+            ]
+            lower_text = report_text.lower()
+            if duration_minutes <= 20:
+                minimum_sections, maximum_sections = 5, 7
+            elif duration_minutes <= 40:
+                minimum_sections, maximum_sections = 6, 9
+            elif duration_minutes <= 75:
+                minimum_sections, maximum_sections = 8, 12
+            else:
+                minimum_sections, maximum_sections = 10, 14
+            teaching_elements = {
+                "measurable learning objectives": "learning objectives",
+                "an opening question or motivating prompt": "opening question",
+                "a worked example": "worked example",
+                "an active-learning activity": "activity",
+                "a check for understanding with answer guidance": "check for understanding",
+                "a closing synthesis or exit ticket": "exit ticket",
+                "a references section": "references",
+            }
+            if not report_text.lstrip().startswith("# "):
+                checks.append("Start with a single H1 presentation title.")
+            if not minimum_sections <= len(content_headings) <= maximum_sections:
+                checks.append(
+                    f"Provide {minimum_sections}-{maximum_sections} teaching slide sections for this class duration (references excluded); found {len(content_headings)}."
+                )
+            for requirement, marker in teaching_elements.items():
+                if marker not in lower_text:
+                    checks.append(f"Include {requirement}.")
+            citations = re.findall(
+                r"\[[^\]\n]{2,}\]|\(Source:\s*https?://[^)]+\)|https?://\S+",
+                report_text,
+            )
+            if len(citations) < 3:
+                checks.append(
+                    "Cite at least three factual claims or source passages on relevant slides."
+                )
+            timed_headings = [
+                re.search(r"\[(\d+)\s*(?:min|minutes)?\]\s*$", heading, re.I)
+                for heading in content_headings
+            ]
+            if any(match is None for match in timed_headings):
+                checks.append(
+                    "Add an allocated time such as [6 min] to every teaching slide heading."
+                )
+            else:
+                allocated_minutes = sum(int(match.group(1)) for match in timed_headings)
+                if allocated_minutes != duration_minutes:
+                    checks.append(
+                        f"Make teaching-slide time allocations total {duration_minutes} minutes (currently {allocated_minutes})."
+                    )
+            minimum_words = max(250, duration_minutes * 7)
+            if len(report_text.split()) < minimum_words:
+                checks.append(
+                    f"Add enough accurate teaching detail for the specified class duration (at least {minimum_words} words)."
+                )
+            if "visual:" not in lower_text:
+                checks.append(
+                    "Add concrete, accessible visual directions to appropriate concept slides."
+                )
+            if re.search(r"\b(?:open\s*manus|manus)\b", report_text, re.IGNORECASE):
+                checks.append(
+                    "Remove internal platform or agent branding from the deck and notes."
+                )
+            if checks:
+                return False, "\n".join(checks)
+            return True, "Presentation passes learning-design and evidence checks."
 
         # Check 1: Minimum length (500 words minimum)
         word_count = len(report_text.split())
@@ -477,7 +702,10 @@ Write the report now. Use your training knowledge and the browser tool to resear
                 checks.append(feedback)
 
         # Check 3: Citations (at least 3)
-        citations = re.findall(r'\[\d+\]|\(Source:|\(https?://', report_text)
+        citations = re.findall(
+            r"\[[^\]\n]{2,}\]|\(Source:\s*https?://[^)]+\)|\(https?://",
+            report_text,
+        )
         if len(citations) < 3:
             passed = False
             checks.append(f"Only {len(citations)} citations found. Add at least 3 citations with source URLs.")
@@ -488,7 +716,7 @@ Write the report now. Use your training knowledge and the browser tool to resear
             "specification", "data", "analysis", "example"
         ]
         indicator_count = sum(1 for word in research_indicators if word in report_text.lower())
-        if indicator_count < 10:
+        if indicator_count < 4:
             passed = False
             checks.append("Report lacks technical depth. Add specific technical details, examples, and data.")
 

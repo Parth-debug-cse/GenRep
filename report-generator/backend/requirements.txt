@@ -1,11 +1,15 @@
-fastapi==0.110.0
-uvicorn==0.27.0
+fastapi~=0.115.11
+uvicorn~=0.34.0
 celery==5.3.4
 redis==5.0.1
-python-dotenv==1.0.0
-pydantic==2.6.1
+python-dotenv>=1.0.1,<2
+pydantic~=2.10.6
 reportlab==4.0.9
 matplotlib==3.8.0
-playwright==1.41.0
-aiofiles==23.2.0
+playwright~=1.52.0
+aiofiles~=24.1.0
+python-multipart==0.0.20
+pypdf>=5.3,<6
+python-docx==1.1.2
+python-pptx==1.0.2
 

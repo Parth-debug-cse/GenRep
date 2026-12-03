@@ -1,9 +1,4 @@
-"""
-Configuration - loads environment variables.
-
-The LLM API keys live in OpenManus/config/config.toml, NOT here!
-This only configures the web wrapper around the GenRep engine.
-"""
+"""Configuration loaded from environment variables."""
 
 import os
 from pathlib import Path
@@ -19,11 +14,10 @@ if load_dotenv is not None:
 
 
 class Config:
-    # OpenManus path (where the REAL multi-agent engine lives).
-    # report-generator/ lives INSIDE the OpenManus repo, so the default
-    # is the repo root itself. Override via OPENMANUS_PATH if needed.
+    # Keep the legacy environment variable as a fallback for existing installs.
     OPENMANUS_PATH = os.getenv(
-        "OPENMANUS_PATH", str(Path(__file__).resolve().parent.parent.parent)
+        "GENREP_ENGINE_PATH",
+        os.getenv("OPENMANUS_PATH", str(Path(__file__).resolve().parent.parent.parent)),
     )
     OPENMANUS_PATH = Path(OPENMANUS_PATH).resolve()
 
@@ -57,11 +51,10 @@ class Config:
     # Set to true to bypass the pre-flight GenRep readiness check in
     # /generate so the Celery pipeline can be tested without a fully
     # configured agent (Gemini key, Playwright, etc.).
-    SKIP_OPENMANUS_CHECK = os.getenv("SKIP_OPENMANUS_CHECK", "false").lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    SKIP_OPENMANUS_CHECK = os.getenv(
+        "SKIP_ENGINE_CHECK",
+        os.getenv("SKIP_OPENMANUS_CHECK", "false"),
+    ).lower() in ("1", "true", "yes")
 
     # Timeouts (GenRep agent loop can legitimately run for minutes)
     AGENT_TIMEOUT = 1800  # 30 minutes hard limit

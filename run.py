@@ -84,8 +84,8 @@ def start_redis():
 
 def main():
     print("=" * 60)
-    print("📊 ReportAI - Multi-Agent Report Generator")
-    print("   Powered by OpenManus Engine")
+    print("📊 GenRep - College Teaching and Research")
+    print("   Source-grounded reports and teaching materials")
     print("=" * 60)
 
     # Locate base and report-generator directory
@@ -103,7 +103,7 @@ def main():
         config_path = root_dir.parent / "config" / "config.toml"
 
     if not config_path.exists():
-        print(f"⚠️ OpenManus config not found at: {config_path}")
+        print("⚠️ Engine configuration not found.")
         print("   Please create config/config.toml and add your API key.")
 
     # Try starting Redis (optional; Celery falls back gracefully if absent)

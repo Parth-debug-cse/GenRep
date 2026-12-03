@@ -8,21 +8,28 @@ multi-agent engine. Also serves the frontend and generated PDFs.
 import time
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from celery.result import AsyncResult
-from fastapi import FastAPI
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from config import config
+from document_library import (
+    MAX_UPLOAD_BYTES,
+    add_document,
+    delete_document,
+    list_documents,
+)
 from openmanus_wrapper import wrapper
 from tasks import generate_report
 
 app = FastAPI(
-    title="Report Generator (Powered by GenRep)",
-    description="Multi-agent report generation using the GenRep engine",
+    title="GenRep: College Teaching and Research",
+    description="Generate source-grounded reports and teaching materials.",
     version="1.0.0",
 )
 
@@ -37,6 +44,15 @@ app.add_middleware(
 
 class GenerateRequest(BaseModel):
     prompt: str
+    output_format: Literal["pdf", "pptx"] = "pdf"
+    use_library: bool = True
+    audience: Literal[
+        "Introductory undergraduate students",
+        "Advanced undergraduate students",
+        "Graduate students",
+        "Mixed college audience",
+    ] = "Introductory undergraduate students"
+    duration_minutes: int = Field(default=50, ge=10, le=180)
 
 
 # job_id -> (task_id, created_at)
@@ -70,11 +86,10 @@ async def health():
     """Health check."""
     return {
         "status": "ok",
-        "openmanus": wrapper.get_status(),
+        "engine": wrapper.get_status(),
         "config": {
             "temp_dir": str(config.TEMP_DIR),
             "redis_url": config.REDIS_URL,
-            "openmanus_path": str(config.OPENMANUS_PATH),
         },
     }
 
@@ -90,7 +105,6 @@ async def generate(request: GenerateRequest):
             content={"error": "Prompt must be at least 10 characters"},
         )
 
-
     job_id = str(uuid.uuid4())
 
     if not config.SKIP_OPENMANUS_CHECK:
@@ -101,17 +115,27 @@ async def generate(request: GenerateRequest):
                 content={"error": f"GenRep not ready: {status['message']}"},
             )
     else:
-        status = {"status": "skipped (SKIP_OPENMANUS_CHECK=true)"}
+        status = {"status": "skipped (SKIP_ENGINE_CHECK=true)"}
 
-    task = generate_report.delay(request.prompt, job_id)
+    task = generate_report.delay(
+        request.prompt,
+        job_id,
+        request.output_format,
+        request.use_library,
+        request.audience,
+        request.duration_minutes,
+    )
     job_store[job_id] = (task.id, time.time())
 
     return {
         "job_id": job_id,
         "task_id": task.id,
-        "message": "Report generation started using the GenRep multi-agent system",
+        "message": (
+            f"{request.output_format.upper()} generation started using "
+            "the GenRep multi-agent system"
+        ),
         "status_url": f"/status/{job_id}",
-        "openmanus_status": status,
+        "engine_status": status,
     }
 
 
@@ -148,9 +172,14 @@ async def get_status(job_id: str):
         return {
             "status": "complete",
             "progress": 100,
-            "message": "Report complete! Download your PDF.",
+            "message": (
+                "Presentation complete! Download your PowerPoint."
+                if result.get("output_format") == "pptx"
+                else "Report complete! Download your PDF."
+            ),
             "download_url": result.get("download_url", ""),
             "result": result.get("result", ""),
+            "output_format": result.get("output_format", "pdf"),
         }
 
     # Running state - read progress from the task meta
@@ -164,7 +193,7 @@ async def get_status(job_id: str):
 
 @app.get("/download/{job_id}")
 async def download(job_id: str):
-    """Download the generated report PDF."""
+    """Download the generated PDF report or PowerPoint presentation."""
     entry = job_store.get(job_id)
     if not entry:
         return JSONResponse(status_code=404, content={"error": "Job not found"})
@@ -173,22 +202,66 @@ async def download(job_id: str):
     task_result = AsyncResult(task_id)
     if task_result.state != "SUCCESS":
         return JSONResponse(
-            status_code=404, content={"error": "Report not ready yet"}
+            status_code=404, content={"error": "Generated file not ready yet"}
         )
 
-    pdf_path = config.TEMP_DIR / f"report_{job_id}.pdf"
-    if pdf_path.exists():
+    result = task_result.result or {}
+    output_format = result.get("output_format", "pdf")
+    if output_format == "pptx":
+        suffix = "pptx"
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        )
+        label = "presentation"
+    else:
+        suffix = "pdf"
+        media_type = "application/pdf"
+        label = "report"
+    output_path = config.TEMP_DIR / f"report_{job_id}.{suffix}"
+    if output_path.exists():
         return FileResponse(
-            pdf_path,
-            media_type="application/pdf",
-            filename=f"report_{job_id}.pdf",
+            output_path,
+            media_type=media_type,
+            filename=f"genrep_{label}_{job_id}.{suffix}",
         )
 
-    return JSONResponse(status_code=404, content={"error": "PDF file not found"})
+    return JSONResponse(status_code=404, content={"error": "Generated file not found"})
 
 
-@app.get("/openmanus-status")
-async def openmanus_status():
+@app.get("/documents")
+async def get_documents():
+    """List documents in this local GenRep instance's concepts library."""
+    return {"documents": list_documents()}
+
+
+@app.post("/documents")
+async def upload_document(file: UploadFile = File(...)):
+    """Add a text, Markdown, PDF, or DOCX document to the concepts library."""
+    filename = file.filename or ""
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413, detail="Documents must be 15 MB or smaller."
+        )
+    try:
+        document = add_document(filename, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"document": document}
+
+
+@app.delete("/documents/{document_id}")
+async def remove_document(document_id: str):
+    """Remove a document and its indexed chunks."""
+    if not delete_document(document_id):
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return {"deleted": True}
+
+
+@app.get("/engine-status")
+async def engine_status():
     """Get detailed GenRep status."""
     return wrapper.get_status()
 

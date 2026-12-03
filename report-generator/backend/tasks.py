@@ -7,8 +7,10 @@ from celery import Task
 
 from celery_app import celery
 from config import config
+from document_library import format_grounded_prompt, retrieve
 from openmanus_wrapper import wrapper
 from pdf_generator import generate_report_pdf
+from presentation_generator import generate_presentation
 
 
 class ReportTask(Task):
@@ -22,17 +24,25 @@ class ReportTask(Task):
 
 
 @celery.task(base=ReportTask, bind=True)
-def generate_report(self, prompt, job_id):  # noqa: ANN001
+def generate_report(
+    self,
+    prompt,
+    job_id,
+    output_format="pdf",
+    use_library=True,
+    audience="Introductory undergraduate students",
+    duration_minutes=50,
+):  # noqa: ANN001
     """
     Generate a report using the REAL GenRep multi-agent system.
 
     Pipeline:
       1. Verify GenRep is ready
-      2. Planning stage (GenRep decomposes the task)
-      3. Execution stage (GenRep runs its tool-calling agents)
-      4. Verify + aggregate outputs
-      5. Render PDF
-      6. Expose download URL
+      2. Retrieve relevant passages from the concepts library when requested
+      3. Plan, research, and write with the GenRep agents
+      4. Verify and aggregate the generated text
+      5. Render a PDF report or PowerPoint presentation
+      6. Expose the download URL
     """
     task_id = self.request.id
 
@@ -57,40 +67,74 @@ def generate_report(self, prompt, job_id):  # noqa: ANN001
         raise RuntimeError(status["message"])
 
     # 3. Planning
-    _progress(5, "Planning Agent: breaking your report into sections...")
+    planning_message = (
+        "Planning Agent: sequencing learning objectives and class activities..."
+        if output_format == "pptx"
+        else "Planning Agent: breaking your report into sections..."
+    )
+    _progress(5, planning_message)
 
     try:
-        # 4. Execute - THIS triggers the real GenRep multi-agent pipeline
-        result = wrapper.run_report(prompt, progress_cb=_progress)
+        # 4. Retrieve user-library context before invoking the agent pipeline.
+        sources = retrieve(prompt) if use_library else []
+        agent_prompt = format_grounded_prompt(prompt, sources)
+        if sources:
+            _progress(8, f"Retrieved {len(sources)} passages from your concepts library...")
+        elif use_library:
+            _progress(8, "No matching concepts found; continuing with the research prompt...")
 
-        # 5. Verify / aggregate
-        _progress(85, "Verification Agent: quality-checking the report...")
-
-        # 6. Render PDF
-        _progress(90, "Creating PDF with ReportLab...")
-        report_text = result["text"] or result["summary"]
-        output_path = config.TEMP_DIR / f"report_{job_id}.pdf"
-        generate_report_pdf(
-            report_text,
-            output_path,
-            title=config.PDF_TITLE,
-            images=result.get("files", []),
+        # 5. Execute - this triggers the real GenRep multi-agent pipeline.
+        result = wrapper.run_report(
+            agent_prompt,
+            progress_cb=_progress,
+            output_format=output_format,
+            audience=audience,
+            duration_minutes=duration_minutes,
         )
 
+        # 6. Verify / aggregate
+        review_message = (
+            "Teaching Design Check: reviewing learning flow and evidence..."
+            if output_format == "pptx"
+            else "Verification Agent: quality-checking the report..."
+        )
+        _progress(85, review_message)
+
+        report_text = result["text"] or result["summary"]
+        suffix = "pptx" if output_format == "pptx" else "pdf"
+        output_path = config.TEMP_DIR / f"report_{job_id}.{suffix}"
+        if output_format == "pptx":
+            _progress(90, "Creating PowerPoint presentation...")
+            generate_presentation(
+                report_text,
+                output_path,
+                images=result.get("files", []),
+            )
+        else:
+            _progress(90, "Creating PDF with ReportLab...")
+            generate_report_pdf(
+                report_text,
+                output_path,
+                title=config.PDF_TITLE,
+                images=result.get("files", []),
+            )
+
         if not output_path.exists() or output_path.stat().st_size == 0:
-            raise RuntimeError("PDF generation produced an empty file")
+            raise RuntimeError("Artifact generation produced an empty file")
 
         download_url = f"/download/{job_id}"
+        artifact_label = "PowerPoint presentation" if output_format == "pptx" else "PDF report"
 
         # 7. Complete
-        _progress(100, "Report complete! Download your PDF.")
+        _progress(100, f"{artifact_label} complete! Download your file.")
         self.update_state(
             state="SUCCESS",
             meta={
                 "progress": 100,
-                "message": "Report complete! Download your PDF.",
+                "message": f"{artifact_label} complete! Download your file.",
                 "result": report_text[:20000],
                 "download_url": download_url,
+                "output_format": output_format,
                 "files": len(result.get("files", [])),
                 "duration": result.get("duration"),
             },
@@ -99,6 +143,7 @@ def generate_report(self, prompt, job_id):  # noqa: ANN001
             "status": "complete",
             "result": report_text[:20000],
             "download_url": download_url,
+            "output_format": output_format,
             "duration": result.get("duration"),
         }
 
